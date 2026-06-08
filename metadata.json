@@ -1,0 +1,6 @@
+{
+  "name": "Lanka IPTV",
+  "description": "An IPTV player to manage playlists and smoothly stream live broadcasts, featuring local and playlist channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
