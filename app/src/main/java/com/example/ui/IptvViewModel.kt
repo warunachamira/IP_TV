@@ -18,13 +18,67 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class IptvViewModel(private val repository: IptvRepository) : ViewModel() {
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
+
+@OptIn(ExperimentalCoroutinesApi::class, androidx.media3.common.util.UnstableApi::class)
+class IptvViewModel(private val repository: IptvRepository, private val appContext: Context) : ViewModel() {
 
     init {
         viewModelScope.launch {
             repository.initializeLocalChannels()
         }
+    }
+    
+    private var _exoPlayer: ExoPlayer? = null
+    
+    val currentStreamUrl = MutableStateFlow<String?>(null)
+    val currentChannelName = MutableStateFlow<String?>(null)
+    val bandwidthEstimate = MutableStateFlow(0L)
+
+    fun getPlayer(): ExoPlayer {
+        if (_exoPlayer == null) {
+            if (java.net.CookieHandler.getDefault() == null) {
+                java.net.CookieHandler.setDefault(java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL))
+            }
+            val loadControl = DefaultLoadControl.Builder()
+                .setAllocator(DefaultAllocator(true, androidx.media3.common.C.DEFAULT_BUFFER_SEGMENT_SIZE))
+                .setTargetBufferBytes(-1)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBufferDurationsMs(50000, 100000, 2500, 5000).build()
+                
+            val bandwidthMeter = DefaultBandwidthMeter.Builder(appContext).build()
+            bandwidthMeter.addEventListener(android.os.Handler(android.os.Looper.getMainLooper())) { _, _, bitrate ->
+                bandwidthEstimate.value = bitrate
+            }
+
+            val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent("VLC/3.0.16 LibVLC/3.0.16")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(15000)
+                .setDefaultRequestProperties(mapOf("Icy-MetaData" to "1"))
+
+            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+
+            _exoPlayer = ExoPlayer.Builder(appContext)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .setLoadControl(loadControl)
+                .setBandwidthMeter(bandwidthMeter)
+                .build().apply {
+                    setHandleAudioBecomingNoisy(true)
+                }
+        }
+        return _exoPlayer!!
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        _exoPlayer?.release()
     }
 
     val playlists: StateFlow<List<Playlist>> = repository.allPlaylists.stateIn(
@@ -49,6 +103,12 @@ class IptvViewModel(private val repository: IptvRepository) : ViewModel() {
     fun selectPlaylist(id: Int?) {
         _selectedPlaylistId.value = id
         _searchQuery.value = ""
+    }
+
+    fun refreshLocalChannels() {
+        viewModelScope.launch {
+            repository.initializeLocalChannels(forceRefresh = true)
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -102,7 +162,7 @@ class IptvViewModelFactory(private val context: Context) : ViewModelProvider.Fac
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(IptvViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return IptvViewModel(IptvRepository(context.applicationContext)) as T
+            return IptvViewModel(IptvRepository(context.applicationContext), context.applicationContext) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

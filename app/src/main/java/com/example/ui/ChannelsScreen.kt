@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.Channel
@@ -43,12 +44,31 @@ fun ChannelsScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(true) }
 
+    var groupFilter by remember { mutableStateOf("All") }
+
+    val dynamicGroups = remember(channels, isLocalOnly, playlists, selectedPlaylistId) {
+        val baseList = if (isLocalOnly) {
+            val localPlaylist = playlists.find { it.isLocal }
+            channels.filter { it.playlistId == localPlaylist?.id }
+        } else {
+            channels.filter { it.playlistId == selectedPlaylistId }
+        }
+        val groups = baseList.mapNotNull { it.groupName?.takeIf { name -> name.isNotBlank() } }.distinct().sorted()
+        listOf("All") + groups
+    }
+
     // Filter logic
-    val filteredChannels = remember(channels, isLocalOnly, playlists, sortAscending) {
+    val filteredChannels = remember(channels, isLocalOnly, playlists, sortAscending, groupFilter, selectedPlaylistId) {
         var baseList = channels
         if (isLocalOnly) {
             val localPlaylist = playlists.find { it.isLocal }
             baseList = channels.filter { it.playlistId == localPlaylist?.id }
+        } else {
+            baseList = channels.filter { it.playlistId == selectedPlaylistId }
+        }
+        
+        if (groupFilter != "All") {
+            baseList = baseList.filter { it.groupName == groupFilter }
         }
         
         if (sortAscending) {
@@ -63,6 +83,11 @@ fun ChannelsScreen(
             TopAppBar(
                 title = { Text(title) },
                 actions = {
+                    if (isLocalOnly) {
+                        IconButton(onClick = { viewModel.refreshLocalChannels() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Channels")
+                        }
+                    }
                     IconButton(onClick = { viewModel.setTileView(!isTileView) }) {
                         Icon(
                             imageVector = if (isTileView) Icons.AutoMirrored.Filled.List else Icons.Default.GridView,
@@ -94,6 +119,59 @@ fun ChannelsScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            val currentUrl by viewModel.currentStreamUrl.collectAsState()
+            val currentChannelName by viewModel.currentChannelName.collectAsState()
+            
+            if (currentUrl != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable { onNavigateToPlayer(currentUrl!!, currentChannelName ?: "Unknown") },
+                    colors = CardDefaults.cardColors(containerColor = Color.Black)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { ctx ->
+                                androidx.media3.ui.PlayerView(ctx).apply {
+                                    player = viewModel.getPlayer()
+                                    useController = true
+                                    setShowNextButton(false)
+                                    setShowPreviousButton(false)
+                                    setFullscreenButtonClickListener {
+                                        onNavigateToPlayer(currentUrl!!, currentChannelName ?: "Unknown")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (currentChannelName != null) {
+                            Text(
+                                text = currentChannelName!!,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .background(Color.Black.copy(alpha = 0.5f))
+                                    .padding(8.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                viewModel.getPlayer().stop()
+                                viewModel.currentStreamUrl.value = null
+                                viewModel.currentChannelName.value = null
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close Player", tint = Color.White)
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { viewModel.updateSearchQuery(it) },
@@ -130,7 +208,10 @@ fun ChannelsScreen(
                     availablePlaylists.forEach { playlist ->
                         Tab(
                             selected = selectedPlaylistId == playlist.id,
-                            onClick = { viewModel.selectPlaylist(playlist.id) },
+                            onClick = { 
+                                viewModel.selectPlaylist(playlist.id)
+                                groupFilter = "All" 
+                            },
                             text = { Text(playlist.name) }
                         )
                     }
@@ -141,6 +222,22 @@ fun ChannelsScreen(
                     val local = playlists.find { it.isLocal }
                     if (local != null) {
                         viewModel.selectPlaylist(local.id)
+                    }
+                }
+            }
+            
+            if (dynamicGroups.size > 1) {
+                ScrollableTabRow(
+                    selectedTabIndex = dynamicGroups.indexOf(groupFilter).coerceAtLeast(0),
+                    edgePadding = 16.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    dynamicGroups.forEach { group ->
+                        Tab(
+                            selected = groupFilter == group,
+                            onClick = { groupFilter = group },
+                            text = { Text(group) }
+                        )
                     }
                 }
             }

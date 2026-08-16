@@ -27,8 +27,19 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.compose.material3.ExperimentalMaterial3Api
 
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NetworkWifi
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
+
 
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
@@ -43,72 +54,163 @@ fun PlayerScreen(
     var isRecording by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
 
+    var showNetworkStats by remember { mutableStateOf(false) }
+    val bandwidthEstimate by viewModel.bandwidthEstimate.collectAsState()
+    var connectionStatus by remember { mutableStateOf("Connecting") }
+    var isReconnecting by remember { mutableStateOf(false) }
+
     val channels by viewModel.channels.collectAsState()
     var currentChannelName by remember { mutableStateOf(initialChannelName) }
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            addListener(object : Player.Listener {
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    super.onMediaItemTransition(mediaItem, reason)
-                    mediaItem?.mediaMetadata?.title?.let {
-                        currentChannelName = it.toString()
-                    }
+    val exoPlayer = remember { viewModel.getPlayer() }
+    val currentUrl by viewModel.currentStreamUrl.collectAsState()
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                super.onMediaItemTransition(mediaItem, reason)
+                mediaItem?.mediaMetadata?.title?.let {
+                    currentChannelName = it.toString()
+                    viewModel.currentChannelName.value = it.toString()
                 }
-            })
+            }
+            
+            override fun onPlaybackStateChanged(state: Int) {
+                when(state) {
+                    Player.STATE_READY -> {
+                        connectionStatus = "Connected"
+                        isReconnecting = false
+                    }
+                    Player.STATE_BUFFERING -> connectionStatus = "Buffering"
+                    Player.STATE_ENDED -> connectionStatus = "Ended"
+                    Player.STATE_IDLE -> connectionStatus = "Idle"
+                }
+            }
+            
+            override fun onPlayerError(error: PlaybackException) {
+                connectionStatus = "Error: ${error.errorCodeName}"
+                isReconnecting = true
+                exoPlayer.prepare()
+                exoPlayer.play() // Auto Reconnect
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
         }
     }
 
     LaunchedEffect(channels, initialStreamUrl) {
-        if (channels.isNotEmpty()) {
-            val initialIndex = channels.indexOfFirst { it.streamUrl == initialStreamUrl }.coerceAtLeast(0)
-            val mediaItems = channels.map {
-                MediaItem.Builder()
-                    .setUri(it.streamUrl)
-                    .setMediaId(it.streamUrl)
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(it.name).build())
-                    .build()
+        if (currentUrl != initialStreamUrl) {
+            viewModel.currentStreamUrl.value = initialStreamUrl
+            viewModel.currentChannelName.value = initialChannelName
+            currentChannelName = initialChannelName
+            
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                try {
+                    if (channels.isNotEmpty()) {
+                        val validChannels = channels.filter { it.streamUrl.isNotBlank() }
+                        var initialIndex = validChannels.indexOfFirst { it.streamUrl == initialStreamUrl }
+                        initialIndex = initialIndex.coerceAtLeast(0)
+                        
+                        // Take a window of channels to avoid OOM/freezes for massive playlists
+                        val windowStart = (initialIndex - 100).coerceAtLeast(0)
+                        val windowEnd = (initialIndex + 100).coerceAtMost(validChannels.lastIndex.coerceAtLeast(0))
+                        val windowChannels = if (validChannels.isNotEmpty()) validChannels.slice(windowStart..windowEnd) else emptyList()
+                        val relativeIndex = initialIndex - windowStart
+
+                        val mediaItems = windowChannels.mapNotNull { ch ->
+                            try {
+                                MediaItem.Builder()
+                                    .setUri(ch.streamUrl)
+                                    .setMediaId(ch.streamUrl.hashCode().toString())
+                                    .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).build())
+                                    .build()
+                            } catch (e: Exception) { null }
+                        }
+                        
+                        val safeIndex = relativeIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
+
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (mediaItems.isNotEmpty()) {
+                                exoPlayer.setMediaItems(mediaItems, safeIndex, 0L)
+                            } else {
+                                exoPlayer.setMediaItem(MediaItem.fromUri(initialStreamUrl))
+                            }
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                    } else {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            val mediaItem = MediaItem.Builder()
+                                .setUri(initialStreamUrl)
+                                .setMediaId(initialStreamUrl.hashCode().toString())
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(initialChannelName).build())
+                                .build()
+                            exoPlayer.setMediaItem(mediaItem)
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             }
-            exoPlayer.setMediaItems(mediaItems, initialIndex, 0L)
-        } else {
-            val mediaItem = MediaItem.Builder()
-                .setUri(initialStreamUrl)
-                .setMediaId(initialStreamUrl)
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(initialChannelName).build())
-                .build()
-            exoPlayer.setMediaItem(mediaItem)
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     DisposableEffect(Unit) {
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        
-        insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insetsController?.hide(WindowInsetsCompat.Type.systemBars())
 
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
-            exoPlayer.release()
         }
     }
-    
+
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+
+    DisposableEffect(Unit) {
+        val listener = object : android.view.OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == android.view.OrientationEventListener.ORIENTATION_UNKNOWN) return
+                
+                val isAutoRotateOn = android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+                if (!isAutoRotateOn) return
+                
+                val isLandscape = (orientation > 250 && orientation < 290) || (orientation > 70 && orientation < 110)
+                val isPortrait = (orientation > 340 || orientation < 20) || (orientation > 160 && orientation < 200)
+
+                if (isLandscape && !isFullscreen) {
+                     isFullscreen = true
+                } else if (isPortrait && isFullscreen) {
+                     isFullscreen = false
+                }
+            }
+        }
+        listener.enable()
+        onDispose {
+            listener.disable()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     LaunchedEffect(isFullscreen) {
         val window = activity?.window
         val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         
         if (isFullscreen) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
             insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            kotlinx.coroutines.delay(1000)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -123,6 +225,9 @@ fun PlayerScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showNetworkStats = !showNetworkStats }) {
+                            Icon(Icons.Default.NetworkWifi, contentDescription = "Network Stats")
+                        }
                         IconButton(onClick = {
                             isRecording = !isRecording
                             val msg = if (isRecording) "Recording started (Mock)" else "Recording stopped (Mock)"
@@ -155,6 +260,9 @@ fun PlayerScreen(
                         setFullscreenButtonClickListener { isFullScreen ->
                             isFullscreen = isFullScreen
                         }
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        requestFocus()
                     }
                 },
                 update = { view ->
@@ -163,6 +271,24 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
             
+            if (showNetworkStats) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.7f),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.padding(16.dp).align(Alignment.TopStart)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Network & Performance", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Status: $connectionStatus", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        Text("Bandwidth: ${bandwidthEstimate / 1000} kbps", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        if (isReconnecting) {
+                            Text("Auto Reconnecting...", color = Color.Yellow, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             if (isRecording) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.5f),

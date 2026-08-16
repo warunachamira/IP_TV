@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -24,6 +26,17 @@ fun PlaylistsScreen(
     
     var newName by remember { mutableStateOf("") }
     var newUrl by remember { mutableStateOf("") }
+
+    val documentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            newUrl = it.toString()
+            if (newName.isBlank()) {
+                newName = "Local Playlist"
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -94,9 +107,14 @@ fun PlaylistsScreen(
                         OutlinedTextField(
                             value = newUrl,
                             onValueChange = { newUrl = it },
-                            label = { Text("M3U/M3U8 URL") },
+                            label = { Text("M3U/M3U8 URL or File") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = {
+                                IconButton(onClick = { documentLauncher.launch(arrayOf("*/*", "audio/x-mpegurl", "application/vnd.apple.mpegurl")) }) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = "Select File")
+                                }
+                            }
                         )
                     }
                 },

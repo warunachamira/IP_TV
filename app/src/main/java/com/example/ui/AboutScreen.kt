@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+import androidx.compose.material.icons.filled.Phone
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen() {
@@ -117,6 +119,14 @@ fun AboutScreen() {
                         icon = Icons.Default.Email,
                         label = "Contact Email",
                         value = "warunachamira@gmail.com"
+                    )
+                    
+                    Spacer(modifier = Modifier.height(12.dp))
+                    
+                    DetailItem(
+                        icon = androidx.compose.material.icons.Icons.Default.Phone,
+                        label = "Phone Number",
+                        value = "0719260183"
                     )
                 }
             }

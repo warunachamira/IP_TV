@@ -26,6 +26,12 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId")
     fun getChannelsByPlaylist(playlistId: Int): Flow<List<Channel>>
 
+    @Query("SELECT * FROM channels WHERE playlistId = :playlistId")
+    suspend fun getChannelsByPlaylistList(playlistId: Int): List<Channel>
+
+    @Query("SELECT * FROM channels")
+    suspend fun getAllChannelsList(): List<Channel>
+
     @Query("SELECT * FROM channels WHERE isFavorite = 1")
     fun getFavoriteChannels(): Flow<List<Channel>>
 
@@ -34,6 +40,9 @@ interface ChannelDao {
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND name LIKE '%' || :searchQuery || '%'")
     fun searchChannelsInPlaylist(playlistId: Int, searchQuery: String): Flow<List<Channel>>
+
+    @Query("SELECT COUNT(*) FROM channels WHERE playlistId = :playlistId")
+    suspend fun getChannelCountByPlaylist(playlistId: Int): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChannels(channels: List<Channel>)

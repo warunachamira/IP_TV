@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlaylistPlay
@@ -38,6 +38,7 @@ import com.example.ui.PlaylistsScreen
 import androidx.compose.foundation.background
 import com.example.ui.theme.MyApplicationTheme
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,74 +61,134 @@ fun MainScreen() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
-    // Determine if we show bottom bar
-    val showBottomBar = currentDestination?.route?.let { currentRoute ->
+    val configuration = LocalConfiguration.current
+    val useNavRail = configuration.screenWidthDp > 600 || configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    // Determine if we show navigation bar/rail
+    val showNav = currentDestination?.route?.let { currentRoute ->
         currentRoute.contains("ChannelsRoute") || 
         currentRoute.contains("LocalChannelsRoute") || 
         currentRoute.contains("PlaylistsRoute") ||
         currentRoute.contains("AboutRoute")
     } ?: true
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(
-                    containerColor = Color(0xFF211F26),
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.background(Color(0xFF211F26))
-                ) {
-                    NavigationBarItem(
-                        selected = currentDestination?.hierarchy?.any { it.route?.contains("LocalChannelsRoute") == true } == true,
-                        onClick = {
-                            navController.navigate(LocalChannelsRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.Tv, contentDescription = null) },
-                        label = { Text("Local TV") }
-                    )
-                    NavigationBarItem(
-                        selected = currentDestination?.hierarchy?.any { it.route?.contains("ChannelsRoute") == true } == true,
-                        onClick = {
-                            navController.navigate(ChannelsRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.List, contentDescription = null) },
-                        label = { Text("All Channels") }
-                    )
-                    NavigationBarItem(
-                        selected = currentDestination?.hierarchy?.any { it.route?.contains("PlaylistsRoute") == true } == true,
-                        onClick = {
-                            navController.navigate(PlaylistsRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null) },
-                        label = { Text("Playlists") }
-                    )
-                    NavigationBarItem(
-                        selected = currentDestination?.hierarchy?.any { it.route?.contains("AboutRoute") == true } == true,
-                        onClick = {
-                            navController.navigate(AboutRoute) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.Info, contentDescription = null) },
-                        label = { Text("About") }
-                    )
-                }
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (showNav && useNavRail) {
+            NavigationRail(
+                containerColor = Color(0xFF211F26),
+            ) {
+                NavigationRailItem(
+                    selected = currentDestination?.hierarchy?.any { it.route?.contains("LocalChannelsRoute") == true } == true,
+                    onClick = {
+                        navController.navigate(LocalChannelsRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    icon = { Icon(Icons.Default.Tv, contentDescription = null) },
+                    label = { Text("Local TV") }
+                )
+                NavigationRailItem(
+                    selected = currentDestination?.hierarchy?.any { it.route?.contains("ChannelsRoute") == true } == true,
+                    onClick = {
+                        navController.navigate(ChannelsRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    icon = { Icon(Icons.Default.List, contentDescription = null) },
+                    label = { Text("All Channels") }
+                )
+                NavigationRailItem(
+                    selected = currentDestination?.hierarchy?.any { it.route?.contains("PlaylistsRoute") == true } == true,
+                    onClick = {
+                        navController.navigate(PlaylistsRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    icon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null) },
+                    label = { Text("Playlists") }
+                )
+                NavigationRailItem(
+                    selected = currentDestination?.hierarchy?.any { it.route?.contains("AboutRoute") == true } == true,
+                    onClick = {
+                        navController.navigate(AboutRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    icon = { Icon(Icons.Default.Info, contentDescription = null) },
+                    label = { Text("About") }
+                )
             }
         }
-    ) { innerPadding ->
+        
+        Scaffold(
+            modifier = Modifier.weight(1f),
+            bottomBar = {
+                if (showNav && !useNavRail) {
+                    NavigationBar(
+                        containerColor = Color(0xFF211F26),
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.background(Color(0xFF211F26))
+                    ) {
+                        NavigationBarItem(
+                            selected = currentDestination?.hierarchy?.any { it.route?.contains("LocalChannelsRoute") == true } == true,
+                            onClick = {
+                                navController.navigate(LocalChannelsRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(Icons.Default.Tv, contentDescription = null) },
+                            label = { Text("Local TV") }
+                        )
+                        NavigationBarItem(
+                            selected = currentDestination?.hierarchy?.any { it.route?.contains("ChannelsRoute") == true } == true,
+                            onClick = {
+                                navController.navigate(ChannelsRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(Icons.Default.List, contentDescription = null) },
+                            label = { Text("All Channels") }
+                        )
+                        NavigationBarItem(
+                            selected = currentDestination?.hierarchy?.any { it.route?.contains("PlaylistsRoute") == true } == true,
+                            onClick = {
+                                navController.navigate(PlaylistsRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null) },
+                            label = { Text("Playlists") }
+                        )
+                        NavigationBarItem(
+                            selected = currentDestination?.hierarchy?.any { it.route?.contains("AboutRoute") == true } == true,
+                            onClick = {
+                                navController.navigate(AboutRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(Icons.Default.Info, contentDescription = null) },
+                            label = { Text("About") }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = LocalChannelsRoute,
@@ -137,7 +198,9 @@ fun MainScreen() {
                 ChannelsScreen(
                     viewModel = viewModel,
                     onNavigateToPlayer = { url, name ->
-                        navController.navigate(PlayerRoute(url, name))
+                        val b64Url = android.util.Base64.encodeToString(url.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                        val b64Name = android.util.Base64.encodeToString(name.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                        navController.navigate(PlayerRoute(b64Url, b64Name))
                     },
                     onNavigateToPlaylists = {
                         navController.navigate(PlaylistsRoute) {
@@ -154,7 +217,9 @@ fun MainScreen() {
                 ChannelsScreen(
                     viewModel = viewModel,
                     onNavigateToPlayer = { url, name ->
-                        navController.navigate(PlayerRoute(url, name))
+                        val b64Url = android.util.Base64.encodeToString(url.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                        val b64Name = android.util.Base64.encodeToString(name.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+                        navController.navigate(PlayerRoute(b64Url, b64Name))
                     },
                     onNavigateToPlaylists = {
                         navController.navigate(PlaylistsRoute) {
@@ -177,12 +242,13 @@ fun MainScreen() {
                 val args = backStackEntry.toRoute<PlayerRoute>()
                 
                 PlayerScreen(
-                    initialStreamUrl = args.streamUrl,
-                    initialChannelName = args.channelName,
+                    initialStreamUrl = try { String(android.util.Base64.decode(args.streamUrl, android.util.Base64.URL_SAFE), Charsets.UTF_8) } catch (e: Exception) { args.streamUrl },
+                    initialChannelName = try { String(android.util.Base64.decode(args.channelName, android.util.Base64.URL_SAFE), Charsets.UTF_8) } catch (e: Exception) { args.channelName },
                     viewModel = viewModel,
                     onNavigateUp = { navController.navigateUp() }
                 )
             }
+        }
         }
     }
 }
